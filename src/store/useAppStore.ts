@@ -18,6 +18,8 @@ export interface Trade {
 
 interface AppState {
   isTerminalMode: boolean;
+  activeView: 'SHOWCASE' | 'TERMINAL' | 'HUB';
+  setActiveView: (view: 'SHOWCASE' | 'TERMINAL' | 'HUB') => void;
   toggleTerminalMode: () => void;
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -42,7 +44,9 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set) => ({
   isTerminalMode: false,
-  toggleTerminalMode: () => set((state) => ({ isTerminalMode: !state.isTerminalMode })),
+  activeView: 'SHOWCASE',
+  setActiveView: (view) => set({ activeView: view }),
+  toggleTerminalMode: () => set((state) => ({ isTerminalMode: !state.isTerminalMode, activeView: state.isTerminalMode ? 'SHOWCASE' : 'TERMINAL' })),
   language: 'fr',
   setLanguage: (lang) => set({ language: lang }),
   activeLegalDoc: null,
