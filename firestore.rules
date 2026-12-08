@@ -1,0 +1,241 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {uid} (matches Firebase Auth UID)
+// Fields:
+//   - email: string (required, valid email format, <= 320 chars)
+//   - role: string (required, 'MEMBER' on create, immutable by client on update;
+//                   enum: 'MEMBER' | 'STUDENT' | 'QUALIFIED' | 'ADMIN')
+//   - createdAt: string (required, ISO timestamp string <= 64 chars, immutable)
+//   - displayName: string | null (optional, <= 100 chars)
+//
+// Collection: users/{uid}/playbooks
+// Document ID: {playbookId}
+// Fields:
+//   - id: string (required, must match {playbookId}, <= 128 chars, immutable)
+//   - name: string (required, 1..120 chars)
+//   - description: string (optional, <= 500 chars)
+//   - order: number (required)
+//   - blocks: list (required, <= 30 items)
+//   - createdAt: string (required, <= 64 chars, immutable)
+//   - updatedAt: string (required, <= 64 chars)
+//
+// Collection: users/{uid}/trades
+// Document ID: {tradeId}
+// Fields:
+//   - id: string (required, must match {tradeId}, <= 128 chars, immutable)
+//   - date: string (required, <= 32 chars)
+//   - asset: string (required, 1..32 chars)
+//   - direction: string (required, 'LONG' | 'SHORT')
+//   - pnl: number (required)
+//   - playbook: string (required, <= 120 chars)
+//   - mistakes: list (required, <= 20 items)
+//   - mfe: number (required)
+//   - mae: number (required)
+//   - account: string (required, 1..64 chars)
+//
+// Collection: users/{uid}/settings
+// Document ID: {settingId} (writes restricted to 'trading')
+// Fields:
+//   - accounts: list (required, <= 50 items)
+//   - activePlaybookId: string | null (optional, <= 128 chars)
+//   - updatedAt: string (required, <= 64 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the resource path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID field hasn't been tampered with on create (when present)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID field is not modified on update (when present)
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that specified immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate email format and bounded length
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 320 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate document ID field matches path parameter and has bounded length
+    function isValidId(idValue, expectedId) {
+      return idValue is string &&
+        idValue.size() >= 1 &&
+        idValue.size() <= 128 &&
+        idValue == expectedId;
+    }
+
+    // Validate string timestamp / date metadata with DoS length bound
+    function isValidTimestampString(ts) {
+      return ts is string &&
+        ts.size() >= 1 &&
+        ts.size() <= 64;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['email', 'role', 'createdAt']) &&
+             hasOnlyAllowedFields(['email', 'role', 'createdAt', 'displayName']) &&
+             isValidEmail(data.email) &&
+             data.role is string &&
+             data.role in ['MEMBER', 'STUDENT', 'QUALIFIED', 'ADMIN'] &&
+             isValidTimestampString(data.createdAt) &&
+             (!('displayName' in data) ||
+              data.displayName == null ||
+              (data.displayName is string && data.displayName.size() <= 100));
+    }
+
+    function isValidPlaybook(data, playbookId) {
+      return hasRequiredFields(['id', 'name', 'order', 'blocks', 'createdAt', 'updatedAt']) &&
+             hasOnlyAllowedFields(['id', 'name', 'description', 'order', 'blocks', 'createdAt', 'updatedAt']) &&
+             isValidId(data.id, playbookId) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             (!('description' in data) ||
+              (data.description is string && data.description.size() <= 500)) &&
+             data.order is number &&
+             data.blocks is list &&
+             data.blocks.size() <= 30 &&
+             isValidTimestampString(data.createdAt) &&
+             isValidTimestampString(data.updatedAt);
+    }
+
+    function isValidTrade(data, tradeId) {
+      return hasRequiredFields(['id', 'date', 'asset', 'direction', 'pnl', 'playbook', 'mistakes', 'mfe', 'mae', 'account']) &&
+             hasOnlyAllowedFields(['id', 'date', 'asset', 'direction', 'pnl', 'playbook', 'mistakes', 'mfe', 'mae', 'account']) &&
+             isValidId(data.id, tradeId) &&
+             data.date is string &&
+             data.date.size() <= 32 &&
+             data.asset is string &&
+             data.asset.size() >= 1 &&
+             data.asset.size() <= 32 &&
+             data.direction is string &&
+             data.direction in ['LONG', 'SHORT'] &&
+             data.pnl is number &&
+             data.playbook is string &&
+             data.playbook.size() <= 120 &&
+             data.mistakes is list &&
+             data.mistakes.size() <= 20 &&
+             data.mfe is number &&
+             data.mae is number &&
+             data.account is string &&
+             data.account.size() >= 1 &&
+             data.account.size() <= 64;
+    }
+
+    function isValidTradingSettings(data) {
+      return hasRequiredFields(['accounts', 'updatedAt']) &&
+             hasOnlyAllowedFields(['accounts', 'activePlaybookId', 'updatedAt']) &&
+             data.accounts is list &&
+             data.accounts.size() <= 50 &&
+             (!('activePlaybookId' in data) ||
+              data.activePlaybookId == null ||
+              (data.activePlaybookId is string && data.activePlaybookId.size() <= 128)) &&
+             isValidTimestampString(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profile documents (contains PII: email; strict owner-only get)
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid) &&
+                       isValidUser(request.resource.data) &&
+                       request.resource.data.role == 'MEMBER';
+      allow update: if isOwner(uid) &&
+                       isValidUser(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['role', 'createdAt']) &&
+                       request.resource.data.role == resource.data.role &&
+                       request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+
+      // User-owned trading playbook checklists
+      match /playbooks/{playbookId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+                         isValidPlaybook(request.resource.data, playbookId);
+        allow update: if isOwner(uid) &&
+                         isValidPlaybook(request.resource.data, playbookId) &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                         request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(uid);
+      }
+
+      // User-owned trade journal entries
+      match /trades/{tradeId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+                         isValidTrade(request.resource.data, tradeId);
+        allow update: if isOwner(uid) &&
+                         isValidTrade(request.resource.data, tradeId) &&
+                         areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+
+      // User-owned settings documents (trading settings validated strictly)
+      match /settings/{settingId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+                                 settingId == 'trading' &&
+                                 isValidTradingSettings(request.resource.data);
+        allow delete: if false;
+      }
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -3,7 +3,9 @@ import React, { useState, useEffect, useMemo } from "react";
 import { AreaChart, Area, RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
 import { useAppStore, Trade } from "@/store/useAppStore";
 import { translations } from "@/i18n";
-import { Crosshair, Edit2, AlertCircle, BookOpen, TrendingUp, Filter, Activity, Plus, X, Calendar, ArrowRight, Tag, Trash2, LayoutDashboard, Target, HelpCircle } from "lucide-react";
+import { Crosshair, Edit2, AlertCircle, BookOpen, TrendingUp, Filter, Activity, Plus, X, Calendar, ArrowRight, Tag, Trash2, LayoutDashboard, Target, HelpCircle, Copy, Cloud, CloudOff, ExternalLink, CheckCircle2, ShieldAlert } from "lucide-react";
+import { useAuthStore } from "@/store/useAuthStore";
+import { TradingChecklists, computePlaybookStatus } from "./TradingChecklists";
 import { driver } from "driver.js";
 import "driver.js/dist/driver.css";
 
@@ -83,9 +85,47 @@ export function TradingJournal() {
   // --- ÉTATS ---
   const [isMounted, setIsMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'LOGBOOK' | 'PLAYBOOKS' | 'REPORTS'>('DASHBOARD');
-  const { trades, setTrades, activeAccount, setActiveAccount, accounts, addAccount, removeAccount, playbooks, addPlaybook, removePlaybook, renameAccount } = useAppStore();
+  const [openPlaybookId, setOpenPlaybookId] = useState<string | null>(null);
+  const { user, setAuthModalOpen } = useAuthStore();
+  const {
+    trades,
+    setTrades,
+    addTrade,
+    deleteTrade: removeTradeById,
+    activeAccount,
+    setActiveAccount,
+    accounts,
+    addAccount,
+    removeAccount,
+    playbooks,
+    playbookModels,
+    createPlaybookModel,
+    duplicatePlaybookModel,
+    deletePlaybookModel,
+    renameAccount,
+    syncStatus,
+  } = useAppStore();
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isAccMgrOpen, setIsAccMgrOpen] = useState(false); const [dashLeftFilter, setDashLeftFilter] = useState("ALL"); const [dashRightFilter, setDashRightFilter] = useState("ALL"); useEffect(() => { setDashRightFilter(activeAccount === "ALL" ? "ALL" : "ACC_" + activeAccount); }, [activeAccount]); const handleNewPlaybook = () => { const name = window.prompt("Nom de la nouvelle m�thode (Playbook) :"); if (name && name.trim()) { addPlaybook(name.trim()); } }; const handleNewAccount = () => { const name = window.prompt(tRoot.tjNewAccPrompt); if (name && name.trim()) { addAccount(name.trim()); } };
+  const [isAccMgrOpen, setIsAccMgrOpen] = useState(false);
+  const [dashLeftFilter, setDashLeftFilter] = useState("ALL");
+  const [dashRightFilter, setDashRightFilter] = useState("ALL");
+  useEffect(() => {
+    setDashRightFilter(activeAccount === "ALL" ? "ALL" : "ACC_" + activeAccount);
+  }, [activeAccount]);
+  const handleNewPlaybook = () => {
+    const name = window.prompt(tRoot.tjNewPbPrompt || "Nom de la nouvelle méthode (Playbook) :");
+    if (name && name.trim()) {
+      const created = createPlaybookModel(name.trim());
+      setOpenPlaybookId(created.id);
+    }
+  };
+  // removed old prompt: m�thode 
+  const handleNewAccount = () => {
+    const name = window.prompt(tRoot.tjNewAccPrompt);
+    if (name && name.trim()) {
+      addAccount(name.trim());
+    }
+  };
 
   // Formulaire d'ajout
   const [formData, setFormData] = useState<Partial<Trade>>({
@@ -93,35 +133,22 @@ export function TradingJournal() {
     asset: "NQ100",
     date: new Date().toISOString().split('T')[0],
     account: "FUNDED_1",
-    playbook: "Silver Bullet",
+    playbook: playbooks[0] || "PBD-AMT (Zones HTF)",
     mistakes: [],
     pnl: 0,
     mfe: 0,
     mae: 0
   });
 
-  // Hydratation au montage
   useEffect(() => {
     setIsMounted(true);
-    const saved = localStorage.getItem("valhalla_trades");
-    if (saved) {
-      setTrades(JSON.parse(saved));
-    } else {
-      // Demo Data si vide
-      setTrades([
-        { id: "1", date: "2026-10-01", asset: "NQ100", direction: "LONG", pnl: 1200, playbook: "Silver Bullet", mistakes: [], mfe: 1500, mae: -200, account: "FUNDED_1" },
-        { id: "2", date: "2026-10-02", asset: "EURUSD", direction: "SHORT", pnl: -800, playbook: "London Breakout", mistakes: ["FOMO", "Revenge Trading"], mfe: 100, mae: -800, account: "CHALLENGE" },
-        { id: "3", date: "2026-10-03", asset: "XAUUSD", direction: "LONG", pnl: 2100, playbook: "FVG Retracement", mistakes: ["Hesitation"], mfe: 2500, mae: -150, account: "FUNDED_1" },
-      ]);
-    }
   }, []);
 
-  // Sauvegarde auto
   useEffect(() => {
-    if (isMounted) {
-      localStorage.setItem("valhalla_trades", JSON.stringify(trades));
+    if (playbooks.length > 0 && (!formData.playbook || !playbooks.includes(formData.playbook))) {
+      setFormData((prev) => ({ ...prev, playbook: playbooks[0] }));
     }
-  }, [trades, isMounted]);
+  }, [playbooks, formData.playbook]);
 
   // --- LOGIQUE DE CALCUL DYNAMIQUE ---
   const filteredTrades = useMemo(() => {
@@ -215,7 +242,7 @@ export function TradingJournal() {
       mae: -Math.abs(Number(formData.mae) || 0),
       account: formData.account || 'FUNDED_1'
     };
-    setTrades([newTrade, ...trades]);
+    addTrade(newTrade);
     setIsAddModalOpen(false);
     // Reset Form
     setFormData({ ...formData, pnl: 0, mfe: 0, mae: 0, mistakes: [] });
@@ -223,7 +250,7 @@ export function TradingJournal() {
 
   const deleteTrade = (id: string) => {
     if(confirm("Supprimer ce trade ?")) {
-      setTrades(trades.filter(t => t.id !== id));
+      removeTradeById(id);
     }
   };
 
@@ -419,7 +446,7 @@ export function TradingJournal() {
             </thead>
             <tbody className="text-sm">
               {filteredTrades.length === 0 && (
-                <tr><td colSpan={6} className="text-center py-12 text-zinc-500">Aucun trade enregistrAc.</td></tr>
+                <tr><td colSpan={6} className="text-center py-12 text-zinc-500">Aucun trade enregistré.</td></tr>
               )}
               {filteredTrades.map((t) => (
                 <tr key={t.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors group">
@@ -475,49 +502,262 @@ export function TradingJournal() {
     </div>
   );
 
-  const renderPlaybooks = () => (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="font-bold text-xl text-white">Playbooks Performance</h3>
-        <button onClick={handleNewPlaybook} className="text-sm font-bold text-violet-400 hover:text-violet-300 flex items-center gap-1"><Plus className="w-4 h-4"/> New Playbook</button>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {Object.entries(stats.playbooks).map(([name, p]) => (
-          <div key={name} className="bg-[#111113] border border-white/5 p-6 rounded-2xl relative overflow-hidden group hover:border-violet-500/30 transition-all cursor-pointer">
-            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-100 transition-opacity">
-              <ArrowRight className="w-5 h-5 text-violet-400" />
-            </div>
-            <div className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center mb-6">
-              <BookOpen className="w-5 h-5 text-zinc-300" />
-            </div>
-            <h4 className="text-lg font-bold text-white mb-6">{name}</h4>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">Win Rate</p>
-                <p className="text-xl font-black text-white">{((p.wins / p.total) * 100).toFixed(0)}%</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">Net PnL</p>
-                <p className={`text-xl font-black ${p.pnl >= 0 ? 'text-green-500' : 'text-red-500'}`}>
-                  {p.pnl > 0 ? '+' : ''}{p.pnl}$
-                </p>
-              </div>
-              <div className="col-span-2 mt-2">
-                <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest mb-2">Volume</p>
-                <div className="h-1.5 w-full bg-black rounded-full overflow-hidden">
-                  <div className="h-full bg-violet-500/50" style={{ width: `${(p.total / filteredTrades.length) * 100}%` }}></div>
-                </div>
-                <p className="text-[10px] text-zinc-600 mt-1 font-bold">{p.total} trades enregistrAcs</p>
-              </div>
-            </div>
+  const renderPlaybooks = () => {
+    if (openPlaybookId !== null) {
+      return (
+        <div className="animate-in fade-in duration-300">
+          <TradingChecklists
+            initialPlaybookId={openPlaybookId}
+            onBackToGrid={() => setOpenPlaybookId(null)}
+          />
+        </div>
+      );
+    }
+
+    const legacyPlaybooks = Object.entries(stats.playbooks).filter(
+      ([name]) => !playbookModels.some((pb) => pb.name === name)
+    );
+
+    return (
+      <div className="space-y-6 animate-in fade-in duration-500">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+          <div>
+            <h3 className="font-bold text-xl text-white">Playbooks & Méthodes</h3>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Vue d&apos;ensemble de tes méthodes et performances. Clique sur un playbook pour ouvrir sa checklist.
+            </p>
           </div>
-        ))}
-        {Object.keys(stats.playbooks).length === 0 && (
-          <div className="col-span-full text-center py-12 text-zinc-500">Ajoutez des trades avec un Setup pour voir les performances.</div>
-        )}
+          <div className="flex flex-wrap items-center gap-2">
+            {user ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#10B981]/10 border border-[#10B981]/30 text-[#10B981] text-xs font-bold">
+                <Cloud className="w-3.5 h-3.5" />
+                {syncStatus === "syncing" ? "Sync..." : "Firebase synchronisé"}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-zinc-300 hover:text-white text-xs font-bold transition-colors"
+              >
+                <CloudOff className="w-3.5 h-3.5 text-amber-400" />
+                Connecter Firebase
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                window.open(
+                  `/checklists?playbook=${encodeURIComponent(playbookModels[0]?.id || "")}`,
+                  "valhalla_checklist_sidebar",
+                  "width=420,height=880"
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14181F] border border-[#222834] text-xs font-bold text-slate-300 hover:text-white transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Sidebar 400px
+            </button>
+            <button
+              type="button"
+              onClick={handleNewPlaybook}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#10B981] text-[#0B0D10] text-xs font-extrabold hover:brightness-110 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              Nouveau Playbook
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {playbookModels.map((pb) => {
+            const p = stats.playbooks[pb.name];
+            const st = computePlaybookStatus(pb);
+            const volumePct =
+              p && filteredTrades.length > 0
+                ? (p.total / filteredTrades.length) * 100
+                : 0;
+
+            return (
+              <div
+                key={pb.id}
+                onClick={() => setOpenPlaybookId(pb.id)}
+                className="bg-[#111113] border border-white/5 p-6 rounded-2xl relative overflow-hidden group hover:border-[#10B981]/40 transition-all cursor-pointer flex flex-col justify-between gap-5"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center">
+                        <BookOpen className="w-5 h-5 text-zinc-300" />
+                      </div>
+                      <div
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider border ${
+                          st.isGo
+                            ? "bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]"
+                            : "bg-[#EF4444]/10 border-[#EF4444]/30 text-[#EF4444]"
+                        }`}
+                      >
+                        {st.isGo ? (
+                          <CheckCircle2 className="w-3 h-3" />
+                        ) : (
+                          <ShieldAlert className="w-3 h-3" />
+                        )}
+                        {st.isGo ? "GO" : "NO-GO"}
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => duplicatePlaybookModel(pb.id)}
+                        className="p-1.5 rounded-lg bg-[#0B0D10] border border-[#222834] text-slate-400 hover:text-white transition-colors"
+                        title="Dupliquer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      {playbookModels.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Supprimer le playbook "${pb.name}" ?`)) {
+                              deletePlaybookModel(pb.id);
+                            }
+                          }}
+                          className="p-1.5 rounded-lg bg-[#0B0D10] border border-[#222834] text-slate-400 hover:text-[#EF4444] transition-colors"
+                          title="Supprimer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <h4 className="text-lg font-bold text-white group-hover:text-[#10B981] transition-colors">
+                    {pb.name}
+                  </h4>
+                  {pb.description && (
+                    <p className="text-xs text-zinc-400 mt-1 line-clamp-2">
+                      {pb.description}
+                    </p>
+                  )}
+
+                  {/* Checklist session progress */}
+                  <div className="mt-4">
+                    <div className="flex justify-between text-[11px] font-semibold text-slate-400 mb-1.5">
+                      <span>
+                        Checklist : {st.checkedItems}/{st.totalItems} étapes
+                      </span>
+                      <span>
+                        {st.checkedCritical}/{st.totalCritical} critiques
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full bg-black rounded-full overflow-hidden border border-white/5">
+                      <div
+                        className="h-full bg-[#10B981] transition-all"
+                        style={{ width: `${st.progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Journal Performance Metrics (Win Rate, Net PnL, Volume) */}
+                <div className="pt-4 border-t border-white/5">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">
+                        Win Rate
+                      </p>
+                      <p className="text-xl font-black text-white">
+                        {p && p.total > 0 ? `${((p.wins / p.total) * 100).toFixed(0)}%` : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">
+                        Net PnL
+                      </p>
+                      <p
+                        className={`text-xl font-black ${
+                          !p || p.pnl === 0
+                            ? "text-zinc-400"
+                            : p.pnl > 0
+                              ? "text-[#10B981]"
+                              : "text-[#EF4444]"
+                        }`}
+                      >
+                        {p ? `${p.pnl > 0 ? "+" : ""}${p.pnl}$` : "0$"}
+                      </p>
+                    </div>
+                    <div className="col-span-2">
+                      <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest mb-2">
+                        Volume
+                      </p>
+                      <div className="h-1.5 w-full bg-black rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-violet-500/50 transition-all"
+                          style={{ width: `${volumePct}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] text-zinc-500 mt-1 font-bold">
+                        {p ? p.total : 0} trades enregistrés
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between text-xs font-extrabold text-[#10B981]">
+                    <span>Ouvrir la checklist</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {legacyPlaybooks.map(([name, p]) => (
+            <div
+              key={name}
+              onClick={() => {
+                const created = createPlaybookModel(name);
+                setOpenPlaybookId(created.id);
+              }}
+              className="bg-[#111113] border border-white/5 p-6 rounded-2xl relative overflow-hidden group hover:border-violet-500/30 transition-all cursor-pointer flex flex-col justify-between gap-4"
+            >
+              <div>
+                <div className="w-10 h-10 bg-white/5 rounded-xl flex items-center justify-center mb-4">
+                  <BookOpen className="w-5 h-5 text-zinc-300" />
+                </div>
+                <h4 className="text-lg font-bold text-white mb-4">{name}</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">Win Rate</p>
+                    <p className="text-xl font-black text-white">{((p.wins / p.total) * 100).toFixed(0)}%</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest">Net PnL</p>
+                    <p className={`text-xl font-black ${p.pnl >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                      {p.pnl > 0 ? '+' : ''}{p.pnl}$
+                    </p>
+                  </div>
+                  <div className="col-span-2 mt-2">
+                    <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-widest mb-2">Volume</p>
+                    <div className="h-1.5 w-full bg-black rounded-full overflow-hidden">
+                      <div className="h-full bg-violet-500/50" style={{ width: `${(p.total / (filteredTrades.length || 1)) * 100}%` }} />
+                    </div>
+                    <p className="text-[10px] text-zinc-500 mt-1 font-bold">{p.total} trades enregistrés</p>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs font-bold text-violet-400 pt-2 border-t border-white/5">
+                <span>Créer sa checklist</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderReports = () => (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -527,7 +767,7 @@ export function TradingJournal() {
         {/* Mistakes Cost */}
         <div className="bg-[#111113] border border-white/5 rounded-2xl p-6">
           <h4 className="text-sm font-bold text-white mb-8 flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-500" /> Combien te coAtent tes erreurs ?
+            <AlertCircle className="w-4 h-4 text-red-500" /> Combien te coûtent tes erreurs ?
           </h4>
           <div className="h-[300px] w-full">
             {stats.mistakesData.length > 0 ? (
@@ -549,7 +789,7 @@ export function TradingJournal() {
                 <div className="w-12 h-12 bg-green-500/10 rounded-full flex items-center justify-center mb-4">
                   <TrendingUp className="w-6 h-6 text-green-500" />
                 </div>
-                <p className="text-sm font-bold text-white">ZAcro erreur !</p>
+                <p className="text-sm font-bold text-white">Zéro erreur !</p>
                 <p className="text-xs">Ton mental est d'acier.</p>
               </div>
             )}
@@ -573,7 +813,10 @@ export function TradingJournal() {
           <button
             key={tab.id}
             id={"tour-tab-" + tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
+            onClick={() => {
+              setActiveTab(tab.id as any);
+              if (tab.id === 'PLAYBOOKS') setOpenPlaybookId(null);
+            }}
             className={`flex items-center gap-2 px-6 py-4 text-xs font-bold uppercase tracking-widest transition-all rounded-t-xl relative ${
               activeTab === tab.id ? 'text-white bg-[#111113] border-t border-l border-r border-white/5' : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.02]'
             }`}

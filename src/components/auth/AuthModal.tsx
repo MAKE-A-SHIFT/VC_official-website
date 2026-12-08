@@ -48,8 +48,11 @@ export function AuthModal() {
     } catch (err: any) {
       console.error(err);
       if (err.code === 'auth/email-already-in-use') setError('Cet email est déjà utilisé.');
-      else if (err.code === 'auth/wrong-password') setError('Mot de passe incorrect.');
+      else if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') setError('Email ou mot de passe incorrect.');
       else if (err.code === 'auth/user-not-found') setError('Aucun compte trouvé avec cet email.');
+      else if (err.code === 'auth/weak-password') setError('Le mot de passe doit contenir au moins 6 caractères.');
+      else if (err.code === 'auth/invalid-email') setError('Adresse email invalide.');
+      else if (err.code === 'auth/operation-not-allowed') setError("L'authentification Email/Mot de passe n'est pas encore activée sur Firebase.");
       else setError('Une erreur est survenue. Vérifiez vos informations.');
     } finally {
       setIsLoading(false);

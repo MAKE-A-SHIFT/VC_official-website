@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useAppStore, Language } from "@/store/useAppStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { translations } from "@/i18n";
@@ -10,6 +11,7 @@ import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 
 export function Navbar() {
+  const pathname = usePathname();
   const { activeView, setActiveView, isTerminalMode, toggleTerminalMode, language, setLanguage } = useAppStore();
   const { user, loading, setAuthModalOpen } = useAuthStore();
   const t = (translations as any)[language];
@@ -35,6 +37,10 @@ export function Navbar() {
   };
 
   const isStudent = user?.role === 'STUDENT' || user?.role === 'ADMIN';
+
+  if (pathname === '/checklists') {
+    return null;
+  }
 
   return (
     <nav className="fixed top-0 w-full z-50 glass-panel px-6 py-4 transition-colors duration-300">
@@ -69,7 +75,7 @@ export function Navbar() {
 
           <button
             onClick={() => setActiveView(activeView === 'TERMINAL' ? 'SHOWCASE' : 'TERMINAL')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full border transition-all duration-300 \${
+            className={`flex items-center gap-2 px-4 py-2 rounded-full border transition-all duration-300 ${
               activeView === 'TERMINAL' 
                 ? "bg-green-500/10 border-green-500/30 hover:bg-green-500/20 text-green-400" 
                 : "bg-white/5 border-white/10 hover:bg-white/10 text-white"

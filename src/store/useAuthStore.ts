@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { User, onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
+import { auth, db, isFirebaseConfigured } from '@/lib/firebase';
 
 export type UserRole = 'MEMBER' | 'STUDENT' | 'QUALIFIED' | 'ADMIN';
 
@@ -18,7 +18,7 @@ interface AuthState {
   isAuthModalOpen: boolean;
   setAuthModalOpen: (isOpen: boolean) => void;
   setUser: (user: UserData | null) => void;
-  initializeAuth: () => any;
+  initializeAuth: () => () => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -28,31 +28,33 @@ export const useAuthStore = create<AuthState>((set) => ({
   setAuthModalOpen: (isOpen) => set({ isAuthModalOpen: isOpen }),
   setUser: (user) => set({ user }),
   initializeAuth: () => {
-    // Écouteur global de l'état Firebase
+    if (!isFirebaseConfigured) {
+      set({ user: null, loading: false });
+      return () => {};
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        // Récupérer le rôle de l'utilisateur depuis Firestore
         try {
           const userDocRef = doc(db, 'users', firebaseUser.uid);
           const userDoc = await getDoc(userDocRef);
-          
-          let role: UserRole = 'MEMBER'; // Par défaut
-          
+
+          let role: UserRole = 'MEMBER';
           if (userDoc.exists()) {
             role = userDoc.data().role || 'MEMBER';
           }
-          
+
           set({
             user: {
               uid: firebaseUser.uid,
               email: firebaseUser.email,
               displayName: firebaseUser.displayName,
-              role: role,
+              role,
             },
-            loading: false
+            loading: false,
           });
         } catch (error) {
-          console.error("Erreur lors de la récupération du rôle:", error);
+          console.error('Erreur lors de la récupération du rôle:', error);
           set({
             user: {
               uid: firebaseUser.uid,
@@ -60,7 +62,7 @@ export const useAuthStore = create<AuthState>((set) => ({
               displayName: firebaseUser.displayName,
               role: 'MEMBER',
             },
-            loading: false
+            loading: false,
           });
         }
       } else {
@@ -69,5 +71,5 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
 
     return unsubscribe;
-  }
+  },
 }));
